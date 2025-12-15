@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Файловое хранилище</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        
+        h2 {
+            color: #333;
+            border-bottom: 2px solid #2196F3;
+            padding-bottom: 10px;
+        }
+        
+        .drop-zone {
+            border: 3px dashed #ccc;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            background: #fafafa;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: #2196F3;
+            background: #e3f2fd;
+        }
+        
+        button {
+            background: #2196F3;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        button:hover {
+            background: #1976D2;
+        }
+        
+        .file-list {
+            margin-top: 20px;
+        }
+        
+        .file-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            border: 1px solid #e0e0e0;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            background: white;
+        }
+        
+        .file-info {
+            flex-grow: 1;
+            margin-left: 15px;
+        }
+        
+        .file-preview {
+            width: 50px;
+            height: 50px;
+            object-fit: cover;
+            border-radius: 4px;
+        }
+        
+        .file-name {
+            font-weight: bold;
+            display: block;
+        }
+        
+        .file-size, .file-type {
+            color: #666;
+            font-size: 14px;
+            margin-right: 15px;
+        }
+        
+        .delete-btn {
+            background: #f44336;
+            padding: 5px 10px;
+            font-size: 12px;
+        }
+        
+        .filters {
+            display: flex;
+            gap: 15px;
+            margin: 15px 0;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 5px;
+        }
+        
+        select, input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        .stats {
+            color: #666;
+            font-size: 14px;
+            margin: 10px 0;
+        }
+        
+        .no-files {
+            text-align: center;
+            color: #888;
+            padding: 30px;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <h1>Локальное файловое хранилище</h1>
+    
+    <div class="section">
+        <h2>1. Добавление файлов</h2>
+        
+        <div class="drop-zone" id="dropZone">
+            <p>Перетащите файлы сюда или</p>
+            <input type="file" id="fileInput" multiple style="display:none;">
+            <button onclick="document.getElementById('fileInput').click()">Выбрать файлы</button>
+            <p>Можно выбрать несколько файлов</p>
+        </div>
+    </div>
+    
+    <div class="section">
+        <h2>2. Фильтрация файлов</h2>
+        <div class="filters">
+            <div>
+                <label>Тип файла:</label>
+                <select id="typeFilter" onchange="filterFiles()">
+                    <option value="all">Все типы</option>
+                    <option value="image">Изображения</option>
+                    <option value="text">Текстовые</option>
+                    <option value="application">Документы</option>
+                    <option value="other">Другие</option>
+                </select>
+            </div>
+            
+            <div>
+                <label>Размер файла:</label>
+                <select id="sizeFilter" onchange="filterFiles()">
+                    <option value="all">Любой размер</option>
+                    <option value="small">До 100KB</option>
+                    <option value="medium">100KB - 1MB</option>
+                    <option value="large">Больше 1MB</option>
+                </select>
+            </div>
+            
+            <button onclick="clearFilters()">Сбросить фильтры</button>
+        </div>
+        
+        <div class="stats" id="fileStats">
+            Файлов: 0 (0 MB)
+        </div>
+    </div>
+    
+    <div class="section">
+        <h2>3. Список файлов</h2>
+        <div class="file-list" id="fileList">
+            <div class="no-files">Файлов пока нет</div>
+        </div>
+        <button onclick="clearAllFiles()" style="background:#f44336">Удалить все файлы</button>
+        <button onclick="saveToStorage()">Сохранить в LocalStorage</button>
+        <button onclick="loadFromStorage()">Загрузить из LocalStorage</button>
+    </div>
+
+    <script>
+        let allFiles = [];
+        const STORAGE_KEY = 'fileStorage';
+        
+        document.getElementById('fileInput').addEventListener('change', handleFileSelect);
+        
+        const dropZone = document.getElementById('dropZone');
+        
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+        
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, highlight, false);
+        });
+        
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, unhighlight, false);
+        });
+        
+        function highlight() {
+            dropZone.classList.add('dragover');
+        }
+        
+        function unhighlight() {
+            dropZone.classList.remove('dragover');
+        }
+        
+        dropZone.addEventListener('drop', handleDrop, false);
+        
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            processFiles(files);
+        }
+        
+        function handleFileSelect(e) {
+            const files = e.target.files;
+            processFiles(files);
+        }
+        
+        function processFiles(files) {
+            const newFiles = [];
+            
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                
+                const reader = new FileReader();
+                
+                reader.onload = function(e) {
+                    const fileData = {
+                        id: Date.now() + i,
+                        name: file.name,
+                        type: file.type,
+                        size: file.size,
+                        data: e.target.result,
+                        date: new Date().toLocaleString()
+                    };
+                    
+                    newFiles.push(fileData);
+                    
+                    if (newFiles.length === files.length) {
+                        allFiles = [...allFiles, ...newFiles];
+                        updateFileList();
+                        updateStats();
+                    }
+                };
+                
+                reader.onerror = function() {
+                    console.log('Ошибка чтения файла:', file.name);
+                };
+                
+                reader.readAsDataURL(file);
+            }
+        }
+        
+        function updateFileList() {
+            const fileList = document.getElementById('fileList');
+            const typeFilter = document.getElementById('typeFilter').value;
+            const sizeFilter = document.getElementById('sizeFilter').value;
+            
+            let filteredFiles = [...allFiles];
+            
+            if (typeFilter !== 'all') {
+                filteredFiles = filteredFiles.filter(file => {
+                    if (typeFilter === 'image') return file.type.startsWith('image');
+                    if (typeFilter === 'text') return file.type.startsWith('text');
+                    if (typeFilter === 'application') return file.type.startsWith('application');
+                    return !file.type.startsWith('image') && !file.type.startsWith('text') && !file.type.startsWith('application');
+                });
+            }
+            
+            if (sizeFilter !== 'all') {
+                filteredFiles = filteredFiles.filter(file => {
+                    const sizeKB = file.size / 1024;
+                    if (sizeFilter === 'small') return sizeKB < 100;
+                    if (sizeFilter === 'medium') return sizeKB >= 100 && sizeKB < 1024;
+                    return sizeKB >= 1024;
+                });
+            }
+            
+            if (filteredFiles.length === 0) {
+                fileList.innerHTML = '<div class="no-files">Файлов не найдено</div>';
+                return;
+            }
+            
+            let html = '';
+            
+            filteredFiles.forEach(file => {
+                let preview = '📄';
+                if (file.type.startsWith('image')) {
+                    preview = `<img src="${file.data}" class="file-preview" alt="${file.name}">`;
+                } else if (file.type.startsWith('text')) {
+                    preview = '📝';
+                } else if (file.type.includes('pdf')) {
+                    preview = '📕';
+                } else if (file.type.includes('zip') || file.type.includes('rar')) {
+                    preview = '📦';
+                }
+                
+                const sizeKB = (file.size / 1024).toFixed(2);
+                const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                const sizeText = file.size > 1024 * 1024 ? `${sizeMB} MB` : `${sizeKB} KB`;
+                
+                html += `
+                    <div class="file-item" data-id="${file.id}">
+                        <div>${preview}</div>
+                        <div class="file-info">
+                            <span class="file-name">${file.name}</span>
+                            <span class="file-type">${file.type || 'неизвестный тип'}</span>
+                            <span class="file-size">${sizeText}</span>
+                            <span class="file-size">${file.date}</span>
+                        </div>
+                        <button class="delete-btn" onclick="deleteFile(${file.id})">Удалить</button>
+                    </div>
+                `;
+            });
+            
+            fileList.innerHTML = html;
+        }
+        
+        function deleteFile(id) {
+            if (confirm('Удалить файл?')) {
+                allFiles = allFiles.filter(file => file.id !== id);
+                updateFileList();
+                updateStats();
+            }
+        }
+        
+        function clearAllFiles() {
+            if (allFiles.length === 0) return;
+            if (confirm('Удалить все файлы?')) {
+                allFiles = [];
+                updateFileList();
+                updateStats();
+            }
+        }
+        
+        function filterFiles() {
+            updateFileList();
+        }
+        
+        function clearFilters() {
+            document.getElementById('typeFilter').value = 'all';
+            document.getElementById('sizeFilter').value = 'all';
+            updateFileList();
+        }
+        
+        function updateStats() {
+            const totalSize = allFiles.reduce((sum, file) => sum + file.size, 0);
+            const sizeMB = (totalSize / (1024 * 1024)).toFixed(2);
+            document.getElementById('fileStats').textContent = 
+                `Файлов: ${allFiles.length} (${sizeMB} MB)`;
+        }
+        
+        function saveToStorage() {
+            if (allFiles.length === 0) {
+                alert('Нет файлов для сохранения');
+                return;
+            }
+            
+            try {
+                const filesToSave = allFiles.map(file => ({
+                    ...file,
+                    data: file.data.substring(0, 10000)
+                }));
+                
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(filesToSave));
+                alert(`Сохранено ${allFiles.length} файлов в LocalStorage`);
+            } catch (e) {
+                alert('Ошибка сохранения: LocalStorage переполнен');
+            }
+        }
+        
+        function loadFromStorage() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (!stored) {
+                alert('В LocalStorage нет сохраненных файлов');
+                return;
+            }
+            
+            try {
+                const loadedFiles = JSON.parse(stored);
+                allFiles = loadedFiles;
+                updateFileList();
+                updateStats();
+                alert(`Загружено ${allFiles.length} файлов из LocalStorage`);
+            } catch (e) {
+                alert('Ошибка загрузки файлов');
+            }
+        }
+        
+        window.onload = function() {
+            loadFromStorage();
+        };
+    </script>
+</body>
+</html>
